@@ -162,4 +162,4 @@ tags on the first spaghetti AP got theirs on 2026-09-29.
 | S3 #4, #5, #6      | 6E:64, 74:74, 7F:6C | Yellow AP flashed 2026-10-04, for gift APs |
 | C6 #4, #5, #6      | 73:B2:CC, 73:BE:C8, 73:AF:54 | radio flashed 2026-10-04, for gift APs |
 | S3 #7-#12          | CB:C0, 32:30, 3A:80, 7D:A8, 7A:F0, 48:F0 | Yellow AP flashed 2026-10-28 |
-| C6 #7-#11          | D3:49:2C, D3:16:14, D2:A1:E4, D2:8E:FC, D3:8E:40 | radio flashed 2026-11-22 (replacement for the C61 mix-up) |
+| C6 #7-#12          | D3:49:2C, D3:16:14, D2:A1:E4, D2:8E:FC, D3:8E:40, D2:2F:E8 | radio flashed 2026-11-22 (replacement for the C61 mix-up) |
