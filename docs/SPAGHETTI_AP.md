@@ -126,6 +126,8 @@ Antenna on before power. `get_ap_config` shows `hasSubGhz: 1` when it is detecte
 - **Wi-Fi settings reset:** press and release RST, then hold BOOT for six seconds. The AP wipes
   SSID/password/static IP and brings the `OpenEPaperLink` setup network back. Don't set a static
   address in 192.168.4.x: that is the setup portal's own subnet.
+- **ESP32-C61 is not a C6.** One character apart, same-looking devkit, no 802.15.4 radio, so it can
+  never talk to the tags. `flash_spaghetti.sh` refuses it; esptool reports the chip type.
 - **Charge-only USB-C cables.** The first cable powered the board but the Mac
   saw no USB device at all (not even an unknown one, so not a driver problem).
   If `system_profiler SPUSBDataType` shows empty buses, swap the cable.
@@ -160,3 +162,4 @@ tags on the first spaghetti AP got theirs on 2026-09-29.
 | S3 #4, #5, #6      | 6E:64, 74:74, 7F:6C | Yellow AP flashed 2026-10-04, for gift APs |
 | C6 #4, #5, #6      | 73:B2:CC, 73:BE:C8, 73:AF:54 | radio flashed 2026-10-04, for gift APs |
 | S3 #7-#12          | CB:C0, 32:30, 3A:80, 7D:A8, 7A:F0, 48:F0 | Yellow AP flashed 2026-10-28 |
+| C6 #7-#11          | D3:49:2C, D3:16:14, D2:A1:E4, D2:8E:FC, D3:8E:40 | radio flashed 2026-11-22 (replacement for the C61 mix-up) |
