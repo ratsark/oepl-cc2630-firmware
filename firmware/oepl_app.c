@@ -7,7 +7,7 @@
 #include "oepl_hw_abstraction_cc2630.h"
 #include "oepl_radio_cc2630.h"
 #include "oepl_nvm_cc2630.h"
-#include "drivers/oepl_display_driver_uc8159_600x448.h"
+#include "drivers/oepl_epd.h"
 
 // -----------------------------------------------------------------------------
 //                              Macros and Typedefs

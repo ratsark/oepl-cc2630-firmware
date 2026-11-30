@@ -18,7 +18,7 @@
 #include "font8x8.h"
 #include "oepl_hw_abstraction_cc2630.h"
 #include "oepl_radio_cc2630.h"          // TAG_FW_VERSION_STR (splash footer)
-#include "drivers/oepl_display_driver_uc8159_600x448.h"
+#include "drivers/oepl_epd.h"
 #include "rtt.h"
 #include <string.h>
 
@@ -61,7 +61,7 @@
 #define TXT_Y_AP    302
 #define TXT_Y_FAULT 340
 #define TXT_Y_FW    404
-#else   // 384 rows: same layout, info lines closer together
+#elif DISP_H >= 384   // 384 rows: same layout, info lines closer together
 #define DIVIDER_Y0  328
 #define DIVIDER_Y1  330
 #define TXT_Y_MAC   148
@@ -69,10 +69,30 @@
 #define TXT_Y_AP    252
 #define TXT_Y_FAULT 290
 #define TXT_Y_FW    346
+#else   // 300 rows (4.2" 400x300): title 3x, info lines 2x
+#define DIVIDER_Y0  262
+#define DIVIDER_Y1  264
+#define TXT_Y_MAC   136
+#define TXT_Y_BAT   166
+#define TXT_Y_AP    196
+#define TXT_Y_FAULT 228
+#define TXT_Y_FW    274
+#endif
+
+// Text sizes: the 400 px wide panel needs smaller title and info lines
+#if DISP_W >= 600
+#define TITLE_SCALE 4
+#define TITLE_Y     26
+#define INFO_SCALE  3
+#else
+#define TITLE_SCALE 3
+#define TITLE_Y     30
+#define INFO_SCALE  2
 #endif
 #define DIVIDER_X0  (DISP_W / 6)
 #define DIVIDER_X1  (DISP_W - DISP_W / 6)
 
+#if DISP_W >= 200
 // 4x4 Bayer ordered dither matrix (threshold values 0-15)
 static const uint8_t bayer4[4][4] = {
     { 0,  8,  2, 10},
@@ -80,6 +100,7 @@ static const uint8_t bayer4[4][4] = {
     { 3, 11,  1,  9},
     {15,  7, 13,  5}
 };
+#endif
 
 // --- Text items ---
 enum {
@@ -131,6 +152,8 @@ static char *fmt_i8(char *buf, int8_t val)
     if (val < 0) { *buf++ = '-'; val = -val; }
     return fmt_u16(buf, (uint16_t)val);
 }
+
+#if DISP_W >= 200   // wide panels: rows are landscape rows
 
 // --- Text rendering ---
 
@@ -188,7 +211,11 @@ static inline void apply_side_borders(uint8_t *row_buf)
 // Render a banner row with dithered red-to-white gradient.
 // Solid red from left edge to FADE_X, then Bayer-dithered fade to white.
 // FADE_X set past the title text ("OpenEPaperLink" 4x ends at x=524).
+#if DISP_W >= 600
 #define FADE_X      530
+#else
+#define FADE_X      370     // "OpenEPaperLink" 3x ends at x=368
+#endif
 #define FADE_W      (DISP_W - BORDER - FADE_X)  // 68px fade zone
 
 static void render_dithered_banner_row(uint16_t y, uint8_t *row_buf)
@@ -263,11 +290,11 @@ void splash_display(const uint8_t *mac, uint16_t battery_mv, int8_t temp_c,
     // Text layout — banner/sub-banner text centered in bars,
     // info text at 3x for legibility, evenly spaced in white area
     text_item_t texts[NUM_TEXTS] = {
-        [TXT_TITLE] = { 26,  4, COL_WHITE, "OpenEPaperLink",    0, 0},
+        [TXT_TITLE] = {TITLE_Y, TITLE_SCALE, COL_WHITE, "OpenEPaperLink", 0, 0},
         [TXT_MODEL] = { 88,  3, COL_WHITE, OEPL_MODEL_STR,       0, 0},
-        [TXT_MAC]   = {TXT_Y_MAC,   3, COL_BLACK, mac_str,      0, 0},
-        [TXT_BAT]   = {TXT_Y_BAT,   3, COL_BLACK, bat_temp_str, 0, 0},
-        [TXT_AP]    = {TXT_Y_AP,    3, ap_found ? COL_BLACK : COL_RED, ap_str, 0, 0},
+        [TXT_MAC]   = {TXT_Y_MAC,   INFO_SCALE, COL_BLACK, mac_str,      0, 0},
+        [TXT_BAT]   = {TXT_Y_BAT,   INFO_SCALE, COL_BLACK, bat_temp_str, 0, 0},
+        [TXT_AP]    = {TXT_Y_AP,    INFO_SCALE, ap_found ? COL_BLACK : COL_RED, ap_str, 0, 0},
         [TXT_FW]    = {TXT_Y_FW,    2, COL_BLACK, "FW " TAG_FW_VERSION_STR, 0, 0},
         [TXT_FAULT] = {TXT_Y_FAULT, 2, COL_RED,   fault_str ? fault_str : "", 0, 0},
     };
@@ -275,13 +302,10 @@ void splash_display(const uint8_t *mac, uint16_t battery_mv, int8_t temp_c,
         precompute_text(&texts[i]);
 
     // Wake display (full re-init)
-    uc8159_wake();
+    epd_wake();
 
-    // Open DTM1 (cmd 0x10) for pixel data
-    oepl_hw_gpio_set(15, false);  // DC = command
-    oepl_hw_spi_cs_assert();
-    { uint8_t c = 0x10; oepl_hw_spi_send_raw(&c, 1); }
-    oepl_hw_gpio_set(15, true);   // DC = data
+    // Open the panel for pixel data
+    epd_pixels_begin();
 
     // Stream DISP_H rows
     uint8_t row_buf[ROW_BYTES];
@@ -323,11 +347,152 @@ void splash_display(const uint8_t *mac, uint16_t battery_mv, int8_t temp_c,
             apply_side_borders(row_buf);
         }
 
-        oepl_hw_spi_send_raw(row_buf, ROW_BYTES);
+        epd_pixels_row(row_buf, ROW_BYTES);
     }
 
-    oepl_hw_spi_cs_deassert();
+    epd_pixels_end();
 
     rtt_puts("Splash ");
-    uc8159_refresh_and_sleep();
+    epd_refresh_and_sleep();
 }
+
+#else   // DISP_W < 200: narrow panel driven sideways (2.9" 128x296)
+
+// The 2.9" panel is 296 x 128 landscape, but its RAM rows are the 128 px
+// short side, so the image is streamed as 296 rows of 128 px (the same
+// rotated buffer the AP sends for this tag type). The splash is laid out on
+// a 296 x 128 landscape canvas and each streamed row is one column of it.
+// SPLASH_FLIP turns the canvas by 180 degrees if it comes out upside down.
+#ifndef SPLASH_FLIP
+#define SPLASH_FLIP 0
+#endif
+#define LAND_W  DISP_H          // 296
+#define LAND_H  DISP_W          // 128
+
+// scale: width factor. tall: rows doubled (8x16 glyphs). bold: every stroke
+// one pixel wider. 1-pixel strokes of the plain 8x8 font look faint on the
+// panel, so the info lines use tall + bold at width 1 (the MAC still fits).
+typedef struct {
+    uint8_t y, scale, tall, bold, fg;
+    const char *text;
+    uint16_t x, len;
+} land_text_t;
+
+static void land_text_init(land_text_t *t)
+{
+    t->len = 0;
+    for (const char *s = t->text; *s; s++) t->len++;
+    uint16_t w = t->len * 8 * t->scale;
+    t->x = (LAND_W > w) ? (LAND_W - w) / 2 : 0;
+}
+
+static bool land_glyph_bit(const land_text_t *t, int16_t x, uint16_t y)
+{
+    if (x < (int16_t)t->x) return false;
+    uint16_t dx = (uint16_t)(x - t->x) / t->scale;
+    uint16_t ci = dx / 8;
+    if (ci >= t->len) return false;
+    uint8_t ch = (uint8_t)t->text[ci];
+    if (ch < 0x20 || ch > 0x7E) ch = 0x20;
+    uint8_t row = (y - t->y) / (t->scale * (t->tall ? 2 : 1));
+    return (font8x8[ch - 0x20][row] & (0x80 >> (dx & 7))) != 0;
+}
+
+// Glyph pixel of t at canvas (x, y)?
+static bool land_text_hit(const land_text_t *t, uint16_t x, uint16_t y)
+{
+    uint16_t h = 8 * t->scale * (t->tall ? 2 : 1);
+    if (y < t->y || y >= t->y + h) return false;
+    if (land_glyph_bit(t, (int16_t)x, y)) return true;
+    return t->bold && land_glyph_bit(t, (int16_t)x - 1, y);
+}
+
+enum { LT_TITLE, LT_MODEL, LT_MAC, LT_BAT, LT_AP, LT_FAULT, LT_FW, LT_N };
+
+static uint8_t land_pixel(const land_text_t *tx, uint16_t x, uint16_t y)
+{
+    if (x == 0 || y == 0 || x == LAND_W - 1 || y == LAND_H - 1) return COL_BLACK;
+    if (y < 24) {                                  // red title bar
+        return land_text_hit(&tx[LT_TITLE], x, y) ? COL_WHITE : COL_RED;
+    }
+    if (y < 40) {                                  // black model bar
+        return land_text_hit(&tx[LT_MODEL], x, y) ? COL_WHITE : COL_BLACK;
+    }
+    for (uint8_t i = LT_MAC; i < LT_N; i++)
+        if (land_text_hit(&tx[i], x, y)) return tx[i].fg;
+    return COL_WHITE;
+}
+
+void splash_display(const uint8_t *mac, uint16_t battery_mv, int8_t temp_c,
+                    bool ap_found, uint8_t channel, const char *fault_str)
+{
+    rtt_puts("Splash (2.9)...\r\n");
+
+    char mac_str[24];
+    format_mac(mac_str, mac);
+
+    char bat_temp_str[32];
+    {
+        char *p = bat_temp_str;
+        memcpy(p, "Bat: ", 5); p += 5;
+        p = fmt_u16(p, battery_mv / 1000);
+        *p++ = '.';
+        uint16_t frac = battery_mv % 1000;
+        *p++ = '0' + (frac / 100);
+        *p++ = '0' + ((frac / 10) % 10);
+        *p++ = 'V';
+        memcpy(p, "  Temp: ", 8); p += 8;
+        p = fmt_i8(p, temp_c);
+        *p++ = 'C';
+        *p = '\0';
+    }
+
+    char ap_str[32];
+    {
+        char *p = ap_str;
+        if (ap_found) {
+            memcpy(p, "AP: Found (ch ", 14); p += 14;
+            p = fmt_u16(p, channel);
+            *p++ = ')';
+        } else {
+            memcpy(p, "AP: Not found", 13); p += 13;
+        }
+        *p = '\0';
+    }
+
+    land_text_t tx[LT_N] = {
+        //            y  scale tall bold
+        [LT_TITLE] = {  4, 2, 0, 0, COL_WHITE, "OpenEPaperLink", 0, 0},
+        [LT_MODEL] = { 28, 1, 0, 1, COL_WHITE, OEPL_MODEL_STR,   0, 0},
+        [LT_MAC]   = { 42, 1, 1, 1, COL_BLACK, mac_str,          0, 0},
+        [LT_BAT]   = { 59, 1, 1, 1, COL_BLACK, bat_temp_str,     0, 0},
+        [LT_AP]    = { 76, 1, 1, 1, ap_found ? COL_BLACK : COL_RED, ap_str, 0, 0},
+        [LT_FAULT] = { 93, 1, 1, 1, COL_RED,   fault_str ? fault_str : "", 0, 0},
+        [LT_FW]    = {110, 1, 1, 1, COL_BLACK, "FW " TAG_FW_VERSION_STR, 0, 0},
+    };
+    for (uint8_t i = 0; i < LT_N; i++) land_text_init(&tx[i]);
+
+    epd_wake();
+    epd_pixels_begin();
+
+    uint8_t row_buf[ROW_BYTES];
+    for (uint16_t r = 0; r < DISP_H; r++) {
+        for (uint16_t c = 0; c < DISP_W; c += 2) {
+            uint8_t px[2];
+            for (uint8_t k = 0; k < 2; k++) {
+                uint16_t cc = c + k;
+                uint16_t x = SPLASH_FLIP ? (LAND_W - 1 - r) : r;
+                uint16_t y = SPLASH_FLIP ? cc : (LAND_H - 1 - cc);
+                px[k] = land_pixel(tx, x, y);
+            }
+            row_buf[c / 2] = (uint8_t)((px[0] << 4) | px[1]);
+        }
+        epd_pixels_row(row_buf, ROW_BYTES);
+    }
+
+    epd_pixels_end();
+    rtt_puts("Splash ");
+    epd_refresh_and_sleep();
+}
+
+#endif
