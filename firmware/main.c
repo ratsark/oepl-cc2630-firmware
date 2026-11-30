@@ -13,7 +13,7 @@
 #include "oepl_rf_cc2630.h"
 #include "oepl_radio_cc2630.h"
 #include "oepl_hw_abstraction_cc2630.h"
-#include "drivers/oepl_display_driver_uc8159_600x448.h"
+#include "drivers/oepl_epd.h"
 #include "splash.h"
 #include "oepl_ota_cc2630.h"
 #include "inflate.h"
@@ -622,14 +622,6 @@ static uint32_t stack_free(void)
 }
 
 
-// Open the panel for pixel data: DTM1 (cmd 0x10), then hold CS for the rows.
-static void epd_begin_pixels(void)
-{
-    oepl_hw_gpio_set(15, false);  // DC = command
-    oepl_hw_spi_cs_assert();
-    { uint8_t c = 0x10; oepl_hw_spi_send_raw(&c, 1); }
-    oepl_hw_gpio_set(15, true);   // DC = data
-}
 
 // --- Compressed images (DATATYPE_IMG_ZLIB) ---
 //
@@ -694,7 +686,7 @@ static void zsink_emit_row(void)
         uint8_t r = (zsink.planes == 2) ? zsink.row[x] : 0;
         bwr_to_4bpp(b, r, &row_4bpp[x * 4]);
     }
-    oepl_hw_spi_send_raw(row_4bpp, sizeof(row_4bpp));
+    epd_pixels_row(row_4bpp, sizeof(row_4bpp));
     zsink.row_y++;
     zsink.row_len = 0;
     if ((zsink.row_y & 0x3F) == 0) rtt_puts(".");
@@ -737,7 +729,7 @@ static bool zlib_sink(void *ctx, const uint8_t *data, uint32_t len)
             // A one-plane image goes straight at the panel, so open it now;
             // a two-plane image waits until plane 1 has been stored.
             if (zsink.planes == 1) {
-                epd_begin_pixels();
+                epd_pixels_begin();
                 zsink.panel_open = true;
             }
             continue;
@@ -761,7 +753,7 @@ static bool zlib_sink(void *ctx, const uint8_t *data, uint32_t len)
             if (zsink.off - sizeof(zsink.hdr) == zsink.plane_size) {
                 if (!zsink_flush_chunk()) { zsink.failed = true; return false; }
                 oepl_flash_cache_invalidate();   // about to read plane 1 back
-                epd_begin_pixels();
+                epd_pixels_begin();
                 zsink.panel_open = true;
             }
             continue;
@@ -803,7 +795,7 @@ static bool download_and_display_zlib(struct AvailDataInfo *info)
     memset(&zsink, 0, sizeof(zsink));
 
     rtt_puts("EPD wake...");
-    uc8159_wake();
+    epd_wake();
     rtt_puts("OK\r\n");
 
     uint32_t produced = 0;
@@ -812,7 +804,7 @@ static bool download_and_display_zlib(struct AvailDataInfo *info)
     int rc = inflate_zlib(in + 4, info->dataSize - 4, red_buf, 4096,
                           zlib_sink, NULL, total, &produced);
 
-    if (zsink.panel_open) oepl_hw_spi_cs_deassert();
+    if (zsink.panel_open) epd_pixels_end();
 
     if (rc != INFLATE_OK || zsink.failed || zsink.row_y != DISPLAY_HEIGHT_600X448) {
         rtt_puts("\r\nZIMG: decode failed rc=");
@@ -822,7 +814,7 @@ static bool download_and_display_zlib(struct AvailDataInfo *info)
         rtt_puts(" out=");
         rtt_put_hex32(produced);
         rtt_puts(" -- not refreshing\r\n");
-        uc8159_sleep();
+        epd_sleep();
         return false;
     }
 
@@ -832,7 +824,7 @@ static bool download_and_display_zlib(struct AvailDataInfo *info)
 
     // Refresh first, then tell the AP: transmitting during the refresh's peak
     // current loses the frame (see download_and_display).
-    uc8159_refresh_and_sleep();
+    epd_refresh_and_sleep();
     rtt_puts(oepl_radio_send_xfer_complete()
                  ? "XferComplete ACKed\r\n"
                  : "XferComplete NOT acked (AP will re-offer)\r\n");
@@ -951,8 +943,8 @@ static bool download_and_display(struct AvailDataInfo *info)
     uint8_t data_type = info->dataType;
     uint16_t width = DISPLAY_WIDTH_600X448;
     uint16_t height = DISPLAY_HEIGHT_600X448;
-    uint16_t row_bytes = width / 8;           // 75 bytes per 1bpp row
-    uint32_t plane_size = (uint32_t)row_bytes * height;  // 33,600 bytes
+    uint16_t row_bytes = width / 8;           // 75 (6.0") / 80 (7.5") bytes per 1bpp row
+    uint32_t plane_size = (uint32_t)row_bytes * height;  // 33,600 (6.0") / 30,720 (7.5") bytes
     bool has_red = (data_type == 0x21) && (data_size >= plane_size * 2);
     dl_failed_blocks = 0;
 #ifdef DIAG_TELEMETRY
@@ -972,15 +964,15 @@ static bool download_and_display(struct AvailDataInfo *info)
 
     // Full re-init display before each update (UC8159 requires fresh init before each DRF)
     rtt_puts("EPD wake...");
-    uc8159_wake();
+    epd_wake();
     rtt_puts("OK\r\n");
 
-    epd_begin_pixels();
+    epd_pixels_begin();
 
     // Stream rows to display
-    uint8_t bw_line[75];
-    uint8_t red_line[75];
-    uint8_t row_4bpp[300];
+    uint8_t bw_line[DISPLAY_WIDTH / 8];
+    uint8_t red_line[DISPLAY_WIDTH / 8];
+    uint8_t row_4bpp[DISPLAY_WIDTH / 2];
 
     for (uint16_t y = 0; y < height; y++) {
         // Abort at the first failed block: a partial image is never refreshed,
@@ -1009,7 +1001,7 @@ static bool download_and_display(struct AvailDataInfo *info)
         }
 
         // Send row to display
-        oepl_hw_spi_send_raw(row_4bpp, 300);
+        epd_pixels_row(row_4bpp, sizeof(row_4bpp));
 
         // Progress every 64 rows
         if ((y & 0x3F) == 0) {
@@ -1017,7 +1009,7 @@ static bool download_and_display(struct AvailDataInfo *info)
         }
     }
 
-    oepl_hw_spi_cs_deassert();
+    epd_pixels_end();
 
     if (dl_failed_blocks > 0) {
         // Incomplete image: don't refresh. The panel keeps showing the last
@@ -1029,7 +1021,7 @@ static bool download_and_display(struct AvailDataInfo *info)
         rtt_puts("\r\nDATA PARTIAL (");
         rtt_put_hex8(dl_failed_blocks);
         rtt_puts(" failed) -- not refreshing\r\n");
-        uc8159_sleep();
+        epd_sleep();
 #ifdef DIAG_TELEMETRY
         oepl_radio_set_diag_report(dl_failed_blocks, 0,
                                    (uint8_t)(g_diag_requests > 255 ? 255 : g_diag_requests),
@@ -1044,7 +1036,7 @@ static bool download_and_display(struct AvailDataInfo *info)
     // sent until this returns: transmitting during the refresh's peak current
     // draw lost the (then unacknowledged) frame on most cycles, and the AP
     // kept re-offering the image.
-    uc8159_refresh_and_sleep();
+    epd_refresh_and_sleep();
 
     // Only send XferComplete if download was fully successful.
     // On partial failure, AP keeps data pending for retry next checkin.
@@ -1271,7 +1263,7 @@ int main(void)
     // --- Board peripherals to their low-power state ---
     // Panel: unpowered, lines released. Don't run uc8159_init() here: it
     // powers the panel, and nothing would power it off again before standby;
-    // both draw paths call uc8159_wake(). External flash: deep power-down.
+    // both draw paths call epd_wake(). External flash: deep power-down.
     oepl_hw_gpio_init();
     oepl_hw_epd_pins_off();
 #ifndef BENCH_NO_FLASH_DPD

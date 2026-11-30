@@ -27,8 +27,9 @@
 #define XFER_COMPLETE_ACK_TIMEOUT_MS  300
 #define XFER_COMPLETE_TRIES           5
 
-// Hardware type for 6" BWR (from oepl-definitions.h)
-#define HW_TYPE                 0x35  // SOLUM_M3_BWR_60
+// Hardware type of the build target (from oepl-definitions.h)
+#include "drivers/oepl_epd.h"
+#define HW_TYPE                 OEPL_HW_TYPE  // 0x35 (6.0"), 0x05 (7.5") or 0x34 (4.2")
 
 // Block transfer constants
 #define BLOCK_PART_DATA_SIZE    99

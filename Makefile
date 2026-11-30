@@ -1,7 +1,28 @@
 # Makefile for OpenEPaperLink CC2630 Firmware (TG-GR6000N)
 
+# Target tag: TG-GR6000N (6.0" 600x448, default), TG-GR7500C (7.5" 640x384)
+# TG-GR4200C (4.2" 400x300) or TG-GR2900C (2.9" 296x128), both SSD1619-class panels
+#   make TAG=TG-GR7500C
+TAG ?= TG-GR6000N
+ifeq ($(TAG),TG-GR6000N)
+DISPLAY_DEFINE = -DOEPL_DISPLAY_UC8159_600X448
+else ifeq ($(TAG),TG-GR7500C)
+DISPLAY_DEFINE = -DOEPL_DISPLAY_UC8159_640X384
+else ifeq ($(TAG),TG-GR4200C)
+DISPLAY_DEFINE = -DOEPL_DISPLAY_SSD1619_400X300
+else ifeq ($(TAG),TG-GR2900C)
+DISPLAY_DEFINE = -DOEPL_DISPLAY_SSD1619_128X296
+else
+$(error Unknown TAG=$(TAG), use TG-GR6000N, TG-GR7500C, TG-GR4200C or TG-GR2900C)
+endif
+ifneq ($(filter TG-GR4200C TG-GR2900C,$(TAG)),)
+DISPLAY_DRIVER = oepl_display_driver_ssd1619.c
+else
+DISPLAY_DRIVER = oepl_display_driver_uc8159_600x448.c
+endif
+
 # Project name
-PROJECT = Tag_FW_CC2630_TG-GR6000N
+PROJECT = Tag_FW_CC2630_$(TAG)
 
 # Toolchain
 TOOLCHAIN_PREFIX = arm-none-eabi-
@@ -35,7 +56,7 @@ SOURCES = \
 	$(FIRMWARE_DIR)/oepl_rf_cc2630.c \
 	$(FIRMWARE_DIR)/oepl_radio_cc2630.c \
 	$(FIRMWARE_DIR)/oepl_hw_abstraction_cc2630.c \
-	$(DRIVERS_DIR)/oepl_display_driver_uc8159_600x448.c \
+	$(DRIVERS_DIR)/$(DISPLAY_DRIVER) \
 	$(FIRMWARE_DIR)/splash.c \
 	$(FIRMWARE_DIR)/oepl_ota_cc2630.c \
 	$(FIRMWARE_DIR)/oepl_nfc_cc2630.c \
@@ -56,7 +77,7 @@ INCLUDES = \
 DEFINES = \
 	-DCC2630 \
 	-DOEPL_TARGET_CC2630 \
-	-DOEPL_DISPLAY_UC8159_600X448
+	$(DISPLAY_DEFINE)
 
 # make DIAG=1: after each image download the next checkin reports download
 # diagnostics in the LQI/temperature/battery fields instead of telemetry

@@ -10,6 +10,51 @@ Custom open-source OEPL firmware for the Solum TG-GR6000N 6.0" BWR e-paper tag.
 - **Model**: Solum TG-GR6000N (hwType 0x35)
 - **MAC**: 00:12:4B:00:18:18:80:B0
 
+### Also builds for: Solum TG-GR7500C (7.5")
+
+Same board design as the TG-GR6000N (same CC2630F128, pin map, UC8159
+controller and CCFG); only the panel differs: 7.5" 640x384 BWR. Build with
+`make TAG=TG-GR7500C`. The tag reports hwType 0x05, the AP's existing 640x384
+BWR tag type ("M2 7.4""), which uses the same image format (2 bpp, no
+rotation, zlib). Panel values were read from the stock 7.5" firmware
+(TRES 02 80 01 80, PSR CB 08; built with 0xCF, the same SHL correction the
+6.0" needs). Tested: splash, check-in and zlib BWR images from the AP.
+
+Don't start a firmware update for this tag from the AP: hwType 0x05 is shared
+with the Marvell 88MZ100 M2 7.4" tags, whose OTA image would not run on a CC2630.
+
+### Also builds for: Solum TG-GR4200C (4.2") and TG-GR2900C (2.9")
+
+Same CC2630F128 board pins (DC 15, CS 20, RST 14, BUSY 13, SPI 8/9/10,
+bootloader backdoor DIO11), but Holitech HINK panels with an SSD1619-class
+controller instead of the UC8159. The stock firmware of both carries two
+panel drivers (UC8176/UC8151-type and SSD-type, picked at run time); the
+tested tags have the SSD panel (HINK-E042A11, HINK-E029A14), driven by
+`drivers/oepl_display_driver_ssd1619.c` with the stock SSD init sequence.
+
+- `make TAG=TG-GR4200C`: 400x300 BWR, reports hwType 0x34 ("M3 4.2"", zlib).
+- `make TAG=TG-GR2900C`: 296x128 BWR. The panel RAM rows are the short side,
+  so the tag takes 296 rows of 128 px, the rotated buffer the AP sends for
+  hwType 0x01 ("M2 2.9"", SOLUM_29_SSD1619, no zlib). The splash has its own
+  landscape layout for this size.
+
+The image paths (splash, raw and zlib downloads) still produce 4bpp rows and
+hand them to `drivers/oepl_epd.h`, which feeds the UC8159 unchanged and splits
+each row into the SSD's two RAM planes. TG-GR6000N and TG-GR7500C builds are
+byte-identical to before. Tested on hardware: flashing, splash and
+orientation on the 4.2" and on four 2.9" tags.
+
+Pads (no silkscreen on the 2.9"; seen through the window in the battery bay,
+top row has a gap at position 3):
+
+```
+TG-GR4200C:          RST  TXD  VDD        TG-GR2900C:   TXD  D/L       VDD
+                D/L  RXD  TEST GND                      ?    RXD  ?    GND
+```
+
+As with the 7.5", don't start a firmware update for these from the AP: the
+hwTypes are shared with other tag families.
+
 ## Current Status
 
 **Fully working end-to-end.** The tag receives images from the OEPL AP and displays them.
@@ -105,7 +150,10 @@ See `docs/BUILD_STATUS.md` for details.
 ## Building
 
 ```bash
-make                    # Build firmware
+make                    # Build firmware (TG-GR6000N)
+make TAG=TG-GR7500C     # Build firmware for the 7.5" TG-GR7500C
+make TAG=TG-GR4200C     # Build firmware for the 4.2" TG-GR4200C
+make TAG=TG-GR2900C     # Build firmware for the 2.9" TG-GR2900C
 make size               # Show memory usage
 make clean              # Clean build artifacts
 ```
